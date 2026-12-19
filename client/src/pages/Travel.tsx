@@ -1,12 +1,22 @@
-import { Sidebar } from "@/components/Sidebar";
 import {
   travelPlaces,
   visitedCountryIds,
   type TravelPlace,
 } from "@/lib/travelData";
 import { cn } from "@/lib/utils";
-import { Archive, Camera, ChevronLeft, ChevronRight, MapPin, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  Archive,
+  Camera,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  MapPin,
+  Network,
+  X,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "wouter";
 import austriaFlag from "flag-icons/flags/4x3/at.svg";
 import australiaFlag from "flag-icons/flags/4x3/au.svg";
 import botswanaFlag from "flag-icons/flags/4x3/bw.svg";
@@ -144,18 +154,19 @@ const collectionByCountryId = new Map(
   countryCollections.map(collection => [collection.countryId, collection]),
 );
 
-const continentCollections = [
-  "Asia",
-  "Africa",
-  "Europe",
-  "North America",
-  "Oceania",
-].map(continent => ({
+const CONTINENTS = ["Asia", "Africa", "Europe", "North America", "Oceania"] as const;
+
+const continentCollections = CONTINENTS.map(continent => ({
   continent,
   countries: countryCollections.filter(
     collection => collection.continent === continent,
   ),
 }));
+
+const totalPhotoCount = countryCollections.reduce(
+  (sum, item) => sum + item.photoCount,
+  0,
+);
 
 const mapGeographyIdsByCountryId: Record<string, string[]> = {
   "156": ["156", "158"],
@@ -194,11 +205,11 @@ function CollectionMap({
   );
 
   return (
-    <div className="relative h-[300px] overflow-hidden bg-[#deddd8] md:h-[350px]">
+    <div className="drafting-surface relative h-[300px] overflow-hidden bg-background/55 md:h-[360px]">
       <ComposableMap
         width={800}
         height={360}
-        projectionConfig={{ rotate: [-10, 0, 0], scale: 130 }}
+        projectionConfig={{ rotate: [-10, 0, 0], scale: 132 }}
         className="h-full w-full"
         aria-label="Map of countries and places I have visited"
       >
@@ -209,6 +220,16 @@ function CollectionMap({
               const countryId = countryIdByMapGeographyId[geographyId] ?? geographyId;
               const isVisited = visitedGeographyIds.has(geographyId);
               const isSelected = selectedGeographyIds.has(geographyId);
+
+              const fillDefault = isSelected
+                ? "var(--primary)"
+                : isVisited
+                  ? "color-mix(in oklch, var(--foreground) 34%, var(--background))"
+                  : "color-mix(in oklch, var(--foreground) 11%, var(--background))";
+
+              const fillHover = isVisited
+                ? "var(--primary)"
+                : "color-mix(in oklch, var(--foreground) 11%, var(--background))";
 
               return (
                 <Geography
@@ -221,25 +242,22 @@ function CollectionMap({
                   aria-label={geo.properties.name}
                   style={{
                     default: {
-                      fill: isSelected
-                        ? "var(--primary)"
-                        : isVisited
-                          ? "#777872"
-                          : "#c4c3be",
-                      stroke: "#deddd8",
+                      fill: fillDefault,
+                      stroke: "var(--background)",
                       strokeWidth: 0.7,
                       outline: "none",
                       cursor: isVisited ? "pointer" : "default",
+                      transition: "fill 220ms ease",
                     },
                     hover: {
-                      fill: isVisited ? "var(--primary)" : "#c4c3be",
-                      stroke: "#deddd8",
+                      fill: fillHover,
+                      stroke: "var(--background)",
                       strokeWidth: 0.7,
                       outline: "none",
                       cursor: isVisited ? "pointer" : "default",
                     },
                     pressed: {
-                      fill: isVisited ? "var(--primary)" : "#c4c3be",
+                      fill: fillHover,
                       outline: "none",
                     },
                   }}
@@ -251,10 +269,10 @@ function CollectionMap({
 
         {selectedMarkers.map(marker => (
           <Marker key={marker.label} coordinates={marker.coordinates}>
-            <circle r={8} fill="var(--primary)" opacity={0.17} />
+            <circle r={9} fill="var(--primary)" opacity={0.18} />
             <circle
-              r={3.3}
-              fill="#f4f2ea"
+              r={3.4}
+              fill="var(--card)"
               stroke="var(--primary)"
               strokeWidth={1.8}
             >
@@ -263,7 +281,7 @@ function CollectionMap({
             <text
               textAnchor="middle"
               y={-10}
-              className="pointer-events-none fill-zinc-900 text-[7px] font-semibold"
+              className="pointer-events-none fill-foreground font-mono text-[7px] font-semibold"
             >
               {marker.label}
             </text>
@@ -271,19 +289,27 @@ function CollectionMap({
         ))}
       </ComposableMap>
 
-      <div className="absolute bottom-5 right-5 hidden items-center gap-5 text-[9px] uppercase tracking-[0.12em] text-zinc-600 sm:flex md:bottom-8 md:right-8">
-        <span className="flex items-center gap-2">
-          <span className="size-2 bg-primary" /> Selected
+      {/* Active Country Coordinate Callout */}
+      <div className="pointer-events-none absolute left-4 top-3.5 flex items-center gap-2 rounded border border-border/80 bg-card/85 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-foreground backdrop-blur-sm">
+        <span className="size-1.5 rounded-full bg-primary" />
+        <span>{selectedCollection.country}</span>
+        <span className="text-muted-foreground">· {selectedCollection.continent}</span>
+      </div>
+
+      {/* Map Legend */}
+      <div className="absolute bottom-3.5 right-4 hidden items-center gap-4 rounded border border-border/75 bg-card/80 px-3 py-1 font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground backdrop-blur-sm sm:flex">
+        <span className="flex items-center gap-1.5">
+          <span className="size-2 rounded-[2px] bg-primary" /> Selected
         </span>
-        <span className="flex items-center gap-2">
-          <span className="size-2 bg-zinc-500" /> Visited
+        <span className="flex items-center gap-1.5">
+          <span className="size-2 rounded-[2px] bg-foreground/35" /> Visited
         </span>
       </div>
     </div>
   );
 }
 
-function CountryCover({
+function CountryPlate({
   collection,
   index,
   isSelected,
@@ -295,57 +321,70 @@ function CountryCover({
   onSelect: () => void;
 }) {
   return (
-    <button
+    <motion.button
+      layout
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.98 }}
+      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
       type="button"
       onClick={onSelect}
       className={cn(
-        "group border border-white/8 bg-[#e7e5df] px-3 py-4 text-left transition-colors sm:px-4",
-        isSelected
-          ? "bg-zinc-900 text-stone-100"
-          : "text-zinc-900 hover:bg-[#d9d7d0]",
+        "drafting-card group flex flex-col overflow-hidden rounded-lg p-3.5 text-left transition-all hover:border-primary/50",
+        isSelected && "border-primary ring-1 ring-primary/40",
       )}
       aria-pressed={isSelected}
       aria-label={`Open the ${collection.country} collection`}
     >
-      <div className="mb-3 flex items-center justify-between text-[9px] uppercase tracking-[0.14em] opacity-70">
-        <span>No. {String(index + 1).padStart(2, "0")}</span>
-        <span>{collection.photoCount} photographs</span>
+      <div className="mb-2.5 flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+        <span className="flex items-center gap-1.5">
+          <span className="rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 font-semibold text-primary">
+            {String(index + 1).padStart(2, "0")}
+          </span>
+          <span>{collection.continent}</span>
+        </span>
+        <span>{collection.photoCount} imgs</span>
       </div>
 
-      <div className="relative aspect-[4/3] overflow-hidden bg-zinc-300">
+      <div className="relative aspect-[4/3] w-full overflow-hidden rounded border border-border/60 bg-muted/40">
         {collection.cover ? (
           <img
             src={collection.cover}
             alt={`${collection.country} collection cover`}
-            className="h-full w-full object-cover saturate-[0.82] sepia-[0.08] transition duration-500 group-hover:scale-[1.025] group-hover:saturate-100"
+            loading="lazy"
+            decoding="async"
+            className="h-full w-full object-cover saturate-[0.9] transition-transform duration-500 group-hover:scale-105 group-hover:saturate-100"
           />
         ) : (
-          <div className="flex h-full items-center justify-center bg-[linear-gradient(135deg,#cbc9c1_0_49%,#73736e_49.5%_50.5%,#cbc9c1_51%)]">
-            <Archive className="size-7 text-zinc-600" />
+          <div className="drafting-surface flex h-full items-center justify-center bg-muted/50">
+            <Archive className="size-6 text-muted-foreground" />
           </div>
         )}
         <span
           className={cn(
-            "absolute bottom-0 left-0 h-1 transition-all duration-300",
-            isSelected
-              ? "w-full bg-primary"
-              : "w-0 bg-primary group-hover:w-full",
+            "absolute bottom-0 left-0 h-[2px] bg-primary transition-all duration-300",
+            isSelected ? "w-full" : "w-0 group-hover:w-full",
           )}
         />
       </div>
 
-      <p className="mt-3 text-lg font-semibold leading-none">
-        {collection.country}
-      </p>
-      <p
-        className={cn(
-          "mt-1.5 text-[10px]",
-          isSelected ? "text-stone-400" : "text-zinc-500",
-        )}
-      >
-        {collection.places.length} {collection.places.length === 1 ? "location" : "locations"}
-      </p>
-    </button>
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate text-base font-semibold leading-tight text-foreground transition-colors group-hover:text-primary">
+            {collection.country}
+          </p>
+          <p className="mt-1 font-mono text-[10px] text-muted-foreground">
+            {collection.places.length}{" "}
+            {collection.places.length === 1 ? "location" : "locations"}
+          </p>
+        </div>
+        <img
+          src={collection.flag}
+          alt={`${collection.country} flag`}
+          className="h-4 w-6 shrink-0 rounded-[2px] border border-border/70 object-cover opacity-85 transition-opacity group-hover:opacity-100"
+        />
+      </div>
+    </motion.button>
   );
 }
 
@@ -353,10 +392,11 @@ export default function Travel() {
   const [selectedCountryId, setSelectedCountryId] = useState(
     countryCollections[0].countryId,
   );
+  const [activeContinent, setActiveContinent] = useState<string>("all");
   const [openCountryId, setOpenCountryId] = useState<string | null>(null);
   const [activePlaceId, setActivePlaceId] = useState<string | null>(null);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
-  const archiveRef = useRef<HTMLElement>(null);
+
   const selectedCollection =
     collectionByCountryId.get(selectedCountryId) ?? countryCollections[0];
   const activePlace =
@@ -364,26 +404,43 @@ export default function Travel() {
     selectedCollection.places[0];
   const activePhoto = activePlace.photos[activePhotoIndex] ?? activePlace.photos[0];
 
-  const selectCountry = (countryId: string, revealArchive = true) => {
-    setSelectedCountryId(countryId);
+  const isArchiveOpen = openCountryId === selectedCountryId;
 
+  const visibleCollections = useMemo(() => {
+    if (activeContinent === "all") return countryCollections;
+    return countryCollections.filter(c => c.continent === activeContinent);
+  }, [activeContinent]);
+
+  const selectCountry = (countryId: string, openLightbox = true) => {
+    setSelectedCountryId(countryId);
     const nextCollection = collectionByCountryId.get(countryId);
     if (nextCollection) {
       setActivePlaceId(nextCollection.places[0]?.id ?? null);
       setActivePhotoIndex(0);
     }
-
-    if (revealArchive) {
+    if (openLightbox) {
       setOpenCountryId(countryId);
-      requestAnimationFrame(() => {
-        archiveRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      });
     }
   };
 
-  const closeCollection = () => {
-    setOpenCountryId(null);
-  };
+  const closeCollection = () => setOpenCountryId(null);
+
+  useEffect(() => {
+    if (!isArchiveOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        closeCollection();
+      } else if (event.key === "ArrowLeft") {
+        setActivePhotoIndex(idx => Math.max(0, idx - 1));
+      } else if (event.key === "ArrowRight") {
+        setActivePhotoIndex(idx =>
+          Math.min(activePlace.photos.length - 1, idx + 1),
+        );
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isArchiveOpen, activePlace.photos.length]);
 
   const collectionYears = Array.from(
     new Set(selectedCollection.places.map(place => place.period.slice(0, 4))),
@@ -394,235 +451,421 @@ export default function Travel() {
   const activePlaceIndex = selectedCollection.places.findIndex(
     place => place.id === activePlace.id,
   );
-  const isArchiveOpen = openCountryId === selectedCountryId;
+
+  const stats = [
+    { label: "Countries", value: String(countryCollections.length).padStart(2, "0") },
+    { label: "Locations", value: String(travelPlaces.length).padStart(2, "0") },
+    { label: "Photographs", value: String(totalPhotoCount) },
+    { label: "Continents", value: String(CONTINENTS.length).padStart(2, "0") },
+  ];
+
+  const continentTabs = [
+    { id: "all", label: "All", count: countryCollections.length },
+    ...continentCollections.map(g => ({
+      id: g.continent,
+      label: g.continent,
+      count: g.countries.length,
+    })),
+  ];
 
   return (
-    <div className="min-h-screen bg-[#e7e5df] text-zinc-900 lg:flex">
-      <Sidebar />
+    <main className="mx-auto max-w-6xl space-y-10 px-5 py-8 sm:px-8 lg:px-12 lg:py-10">
+      {/* Header */}
+      <section className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/80 pb-3">
+          <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+            <Compass className="size-3.5 text-primary" />
+            <span>Sheet 03 / Field &amp; Spatial Photography Archive</span>
+          </div>
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:text-primary"
+          >
+            <Network className="size-3" />
+            Back to Overview
+          </Link>
+        </div>
 
-      <main className="min-w-0 flex-1 lg:ml-[300px]">
-        <section className="w-full py-6 xl:py-8">
-          <div className="grid overflow-hidden border border-zinc-500/70 xl:grid-cols-[minmax(0,1fr)_500px]">
-            <CollectionMap
-              selectedCollection={selectedCollection}
-              onSelect={countryId => selectCountry(countryId)}
-            />
+        <div className="space-y-2">
+          <h2 className="text-3xl font-bold tracking-tight">Travel Archive</h2>
+          <p className="max-w-2xl text-sm text-muted-foreground sm:text-base">
+            Photographic field notes of architecture, urban fabric, light, and landscape documented across five continents.
+          </p>
+        </div>
 
-            <div className="hidden h-[350px] overflow-hidden bg-[#deddd8] px-7 py-5 text-zinc-900 xl:block">
-              <div className="flex items-end justify-between border-b border-zinc-500/50 pb-3">
-                <p className="text-[9px] uppercase tracking-[0.18em] text-zinc-600">
-                  Visited countries
-                </p>
-                <p className="text-[9px] text-zinc-500">
-                  {String(countryCollections.length).padStart(2, "0")}
-                </p>
-              </div>
+        {/* Metric Strip */}
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          {stats.map(stat => (
+            <div
+              key={stat.label}
+              className="rounded-md border border-border/75 bg-card/75 px-3.5 py-2.5 backdrop-blur-sm"
+            >
+              <p className="font-mono text-[9px] uppercase tracking-[0.15em] text-muted-foreground">
+                {stat.label}
+              </p>
+              <p className="mt-1 text-sm font-semibold text-foreground">{stat.value}</p>
+            </div>
+          ))}
+        </div>
+      </section>
 
-              <div className="mt-3 divide-y divide-zinc-500/50">
-                {continentCollections.map(group => (
-                  <div
-                    key={group.continent}
-                    className="grid min-h-[52px] grid-cols-[92px_1fr] items-center gap-3 py-2"
+      {/* Interactive Drafting Atlas Plate */}
+      <section className="drafting-card overflow-hidden rounded-lg">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/80 bg-card/90 px-4 py-2.5 sm:px-5">
+          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+            Interactive Spatial Atlas · Click any highlighted country to open archive
+          </span>
+          <span className="font-mono text-[10px] text-primary">
+            {selectedCollection.country} ({selectedCollection.photoCount} photos)
+          </span>
+        </div>
+
+        <div className="grid xl:grid-cols-[minmax(0,1fr)_420px]">
+          <CollectionMap
+            selectedCollection={selectedCollection}
+            onSelect={countryId => selectCountry(countryId, true)}
+          />
+
+          <div className="hidden h-[360px] overflow-y-auto border-l border-border/80 bg-card/85 px-6 py-4 xl:block">
+            <div className="flex items-end justify-between border-b border-border/70 pb-2.5">
+              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+                Visited Index
+              </p>
+              <p className="font-mono text-[10px] text-muted-foreground">
+                {String(countryCollections.length).padStart(2, "0")} Regions
+              </p>
+            </div>
+
+            <div className="mt-2 divide-y divide-border/60">
+              {continentCollections.map(group => (
+                <div
+                  key={group.continent}
+                  className="grid min-h-[54px] grid-cols-[96px_1fr] items-center gap-3 py-2"
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveContinent(prev =>
+                        prev === group.continent ? "all" : group.continent,
+                      )
+                    }
+                    className={cn(
+                      "text-left font-mono text-[9px] uppercase tracking-[0.14em] transition-colors",
+                      activeContinent === group.continent
+                        ? "font-semibold text-primary"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
                   >
-                    <p className="text-[8px] uppercase tracking-[0.14em] text-zinc-500">
-                      {group.continent}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                      {group.countries.map(collection => {
-                        const isSelected = collection.countryId === selectedCountryId;
-
-                        return (
-                          <button
-                            type="button"
-                            key={collection.countryId}
-                            onClick={() => selectCountry(collection.countryId)}
-                            title={collection.country}
-                            aria-label={`Open the ${collection.country} collection`}
-                            aria-pressed={isSelected}
-                            className="group"
-                          >
-                            <img
-                              src={collection.flag}
-                              alt={`${collection.country} flag`}
-                              className={cn(
-                                "h-6 w-8 object-cover shadow-[0_2px_6px_rgba(0,0,0,0.35)] transition duration-200 group-hover:brightness-110",
-                                isSelected
-                                  ? "ring-2 ring-primary ring-offset-2 ring-offset-[#deddd8]"
-                                  : "opacity-70 group-hover:opacity-100",
-                              )}
-                            />
-                          </button>
-                        );
-                      })}
-                    </div>
+                    {group.continent}
+                  </button>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {group.countries.map(collection => {
+                      const isSelected = collection.countryId === selectedCountryId;
+                      return (
+                        <button
+                          type="button"
+                          key={collection.countryId}
+                          onClick={() => selectCountry(collection.countryId, true)}
+                          onMouseEnter={() => setSelectedCountryId(collection.countryId)}
+                          title={collection.country}
+                          aria-label={`Open the ${collection.country} collection`}
+                          aria-pressed={isSelected}
+                          className="group"
+                        >
+                          <img
+                            src={collection.flag}
+                            alt={`${collection.country} flag`}
+                            className={cn(
+                              "h-5 w-7 rounded-[2px] border border-border/60 object-cover transition duration-200",
+                              isSelected
+                                ? "ring-2 ring-primary ring-offset-2 ring-offset-card"
+                                : "opacity-75 group-hover:scale-105 group-hover:opacity-100",
+                            )}
+                          />
+                        </button>
+                      );
+                    })}
                   </div>
-                ))}
-              </div>
+                </div>
+              ))}
             </div>
           </div>
-        </section>
+        </div>
+      </section>
 
-        <section
-          ref={archiveRef}
-          aria-label="Country collections"
-          className="travel-postcard-wall relative min-h-[calc(100vh-470px)] border-y border-zinc-700/80 px-6 py-8 lg:px-10 xl:px-14"
-        >
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(230px,1fr))] gap-5">
-            {countryCollections.map((collection, index) => (
-              <CountryCover
-                key={collection.countryId}
-                collection={collection}
-                index={index}
-                isSelected={selectedCountryId === collection.countryId && isArchiveOpen}
-                onSelect={() => selectCountry(collection.countryId)}
-              />
-            ))}
+      {/* Continent Filter & Country Plates */}
+      <section aria-label="Country collections" className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
+          <div>
+            <p className="tech-label">Catalog Plates</p>
+            <h3 className="mt-0.5 text-xl font-semibold tracking-tight">
+              Photographic Collections
+            </h3>
           </div>
 
-          {isArchiveOpen && (
-            <div className="fixed inset-y-0 left-0 right-0 z-40 flex items-center justify-center bg-[linear-gradient(180deg,rgba(92,77,107,0.16),rgba(214,207,198,0.28))] p-4 backdrop-blur-2xl sm:p-6 lg:left-[300px] lg:p-8 xl:p-10">
-              <section
-                aria-label={`${selectedCollection.country} photographic collection`}
-                className="travel-collection-reveal flex w-[min(74vw,700px)] flex-col overflow-hidden rounded-[28px] border border-[rgba(132,116,142,0.26)] bg-[linear-gradient(180deg,rgba(249,246,241,0.94),rgba(232,226,221,0.9))] shadow-[0_28px_90px_rgba(52,45,58,0.18),inset_0_1px_0_rgba(255,255,255,0.65)]"
-              >
-                <div className="border-b border-[rgba(132,116,142,0.18)] bg-[rgba(255,250,245,0.42)] px-5 py-3 lg:px-7 xl:px-8">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-[8px] uppercase tracking-[0.16em] text-primary/90">
-                        Collection / {String(selectedCollectionIndex + 1).padStart(2, "0")}
-                      </p>
-                      <h2 className="mt-0.5 text-lg font-semibold leading-none md:text-2xl xl:text-[1.6rem]">
+          <div className="flex flex-wrap gap-1.5">
+            {continentTabs.map(tab => {
+              const active = activeContinent === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveContinent(tab.id)}
+                  className={cn(
+                    "relative inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
+                    active
+                      ? "border-primary/40 text-primary-foreground"
+                      : "border-border/80 bg-card/70 text-muted-foreground hover:border-primary/40 hover:text-foreground",
+                  )}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="travel-continent-pill"
+                      transition={{ type: "spring", stiffness: 380, damping: 32 }}
+                      className="absolute inset-0 -z-10 rounded-md bg-primary"
+                    />
+                  )}
+                  <span>{tab.label}</span>
+                  <span className="font-mono text-[10px] opacity-80">{tab.count}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <motion.div
+          layout
+          className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4"
+        >
+          <AnimatePresence mode="popLayout">
+            {visibleCollections.map(collection => {
+              const originalIndex = countryCollections.findIndex(
+                c => c.countryId === collection.countryId,
+              );
+              return (
+                <CountryPlate
+                  key={collection.countryId}
+                  collection={collection}
+                  index={originalIndex}
+                  isSelected={
+                    selectedCountryId === collection.countryId && isArchiveOpen
+                  }
+                  onSelect={() => selectCountry(collection.countryId, true)}
+                />
+              );
+            })}
+          </AnimatePresence>
+        </motion.div>
+      </section>
+
+      {/* Drafting Lightbox Modal */}
+      <AnimatePresence>
+        {isArchiveOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={closeCollection}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-background/75 p-4 backdrop-blur-md sm:p-6 lg:left-[300px] lg:p-8"
+          >
+            <motion.section
+              initial={{ opacity: 0, scale: 0.97, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: 8 }}
+              transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+              onClick={e => e.stopPropagation()}
+              aria-label={`${selectedCollection.country} photographic collection`}
+              className="drafting-card flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg bg-card/95 shadow-2xl"
+            >
+              {/* Modal Header */}
+              <div className="border-b border-border/80 bg-card px-5 py-4 sm:px-6">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-primary">
+                      <span>
+                        Plate {String(selectedCollectionIndex + 1).padStart(2, "0")}
+                      </span>
+                      <span>·</span>
+                      <span>{selectedCollection.continent}</span>
+                    </div>
+                    <div className="mt-1 flex items-center gap-2.5">
+                      <h2 className="text-xl font-bold leading-none sm:text-2xl">
                         {selectedCollection.country}
                       </h2>
-                      <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[8px] uppercase tracking-[0.08em] text-zinc-600/80">
-                        <span>{collectionYears}</span>
-                        <span>{selectedCollection.photoCount} images</span>
-                      </div>
+                      <img
+                        src={selectedCollection.flag}
+                        alt={`${selectedCollection.country} flag`}
+                        className="h-4 w-6 rounded-[2px] border border-border object-cover"
+                      />
                     </div>
+                    <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
+                      <span>{collectionYears}</span>
+                      <span>·</span>
+                      <span>{selectedCollection.photoCount} images</span>
+                    </div>
+                  </div>
 
+                  <button
+                    type="button"
+                    onClick={closeCollection}
+                    className="rounded-md border border-border bg-background/80 p-1.5 text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+                    aria-label="Close collection"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+
+                {/* Location Selector Strip */}
+                <div className="mt-3 flex flex-wrap gap-1.5 border-t border-border/60 pt-3">
+                  {selectedCollection.places.map(place => (
                     <button
                       type="button"
-                      onClick={closeCollection}
-                      className="rounded-full border border-[rgba(132,116,142,0.22)] bg-white/35 p-1.5 text-zinc-600 transition-colors hover:border-primary hover:text-zinc-900"
-                      aria-label="Close collection"
+                      key={place.id}
+                      onClick={() => {
+                        setActivePlaceId(place.id);
+                        setActivePhotoIndex(0);
+                      }}
+                      className={cn(
+                        "rounded border px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.08em] transition-colors",
+                        activePlace.id === place.id
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border/80 bg-background/70 text-muted-foreground hover:border-primary/50 hover:text-foreground",
+                      )}
                     >
-                      <X className="size-3.5" />
+                      {place.label}
                     </button>
-                  </div>
-
-                  <div className="mt-3 flex flex-wrap gap-1 border-t border-[rgba(132,116,142,0.14)] pt-2">
-                    {selectedCollection.places.map(place => (
-                      <button
-                        type="button"
-                        key={place.id}
-                        onClick={() => {
-                          setActivePlaceId(place.id);
-                          setActivePhotoIndex(0);
-                        }}
-                        className={cn(
-                          "border px-2 py-1 text-left text-[8px] uppercase tracking-[0.08em] transition-colors",
-                          activePlace.id === place.id
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "border-[rgba(132,116,142,0.18)] bg-white/25 text-zinc-600 hover:border-[rgba(110,96,123,0.42)] hover:bg-white/40 hover:text-zinc-900",
-                        )}
-                      >
-                        {place.label}
-                      </button>
-                    ))}
-                  </div>
+                  ))}
                 </div>
+              </div>
 
-                <div className="overflow-hidden px-5 py-4 lg:px-7 xl:px-8 xl:py-4">
-                  <article key={activePlace.id} className="mx-auto flex w-full max-w-[640px] flex-col">
-                    <header className="mb-4 grid gap-3 border-b border-[rgba(132,116,142,0.22)] pb-3 md:grid-cols-[1fr_auto] md:items-end">
-                      <div>
-                        <p className="text-[8px] uppercase tracking-[0.16em] text-zinc-500">
-                          Location {String(activePlaceIndex + 1).padStart(2, "0")}
-                        </p>
-                        <h3 className="mt-1 text-xl font-semibold leading-tight md:text-[1.7rem] xl:text-[1.85rem]">
-                          {activePlace.label}
-                        </h3>
-                      </div>
-                      <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[9px] uppercase tracking-[0.1em] text-zinc-600/90 md:justify-end">
-                        <span>{activePlace.period}</span>
-                        <span className="flex items-center gap-2">
-                          <MapPin className="size-3 text-primary" />
-                          {activePlace.markers.map(marker => marker.label).join(" / ")}
-                        </span>
-                        <span className="flex items-center gap-2">
-                          <Camera className="size-3 text-primary" />
-                          {activePlace.photos.length} photographs
-                        </span>
-                      </div>
-                    </header>
+              {/* Modal Body */}
+              <div className="overflow-y-auto px-5 py-4 sm:px-6">
+                <article key={activePlace.id} className="space-y-4">
+                  <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border/70 pb-3">
+                    <div>
+                      <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">
+                        Location {String(activePlaceIndex + 1).padStart(2, "0")}
+                      </p>
+                      <h3 className="mt-0.5 text-lg font-semibold sm:text-xl">
+                        {activePlace.label}
+                      </h3>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[10px] uppercase tracking-[0.08em] text-muted-foreground">
+                      <span>{activePlace.period}</span>
+                      <span className="flex items-center gap-1.5">
+                        <MapPin className="size-3 text-primary" />
+                        {activePlace.markers.map(marker => marker.label).join(" / ")}
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <Camera className="size-3 text-primary" />
+                        {activePlace.photos.length} photos
+                      </span>
+                    </div>
+                  </header>
 
-                    {activePlace.photos.length > 0 ? (
-                      <div className="mx-auto w-full max-w-[620px]">
-                        <div className="mb-3 flex items-center justify-between gap-3 border-b border-[rgba(132,116,142,0.16)] pb-2 text-[9px] uppercase tracking-[0.1em] text-zinc-600/90">
-                          <span>
-                            Frame {String(activePhotoIndex + 1).padStart(3, "0")} / {String(activePlace.photos.length).padStart(3, "0")}
-                          </span>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setActivePhotoIndex(index => Math.max(0, index - 1))
-                              }
-                              disabled={activePhotoIndex === 0}
-                              className="rounded-full border border-[rgba(132,116,142,0.18)] bg-white/35 p-1.5 text-zinc-700 transition-colors hover:border-primary hover:text-zinc-900 disabled:cursor-not-allowed disabled:opacity-35"
-                              aria-label="Previous photograph"
-                            >
-                              <ChevronLeft className="size-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setActivePhotoIndex(index =>
-                                  Math.min(activePlace.photos.length - 1, index + 1),
-                                )
-                              }
-                              disabled={activePhotoIndex === activePlace.photos.length - 1}
-                              className="rounded-full border border-[rgba(132,116,142,0.18)] bg-white/35 p-1.5 text-zinc-700 transition-colors hover:border-primary hover:text-zinc-900 disabled:cursor-not-allowed disabled:opacity-35"
-                              aria-label="Next photograph"
-                            >
-                              <ChevronRight className="size-3.5" />
-                            </button>
-                          </div>
+                  {activePlace.photos.length > 0 ? (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-3 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+                        <span>
+                          Frame {String(activePhotoIndex + 1).padStart(3, "0")} /{" "}
+                          {String(activePlace.photos.length).padStart(3, "0")}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActivePhotoIndex(index => Math.max(0, index - 1))
+                            }
+                            disabled={activePhotoIndex === 0}
+                            className="rounded border border-border bg-background/80 p-1.5 text-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-35"
+                            aria-label="Previous photograph"
+                          >
+                            <ChevronLeft className="size-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActivePhotoIndex(index =>
+                                Math.min(activePlace.photos.length - 1, index + 1),
+                              )
+                            }
+                            disabled={activePhotoIndex === activePlace.photos.length - 1}
+                            className="rounded border border-border bg-background/80 p-1.5 text-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:cursor-not-allowed disabled:opacity-35"
+                            aria-label="Next photograph"
+                          >
+                            <ChevronRight className="size-3.5" />
+                          </button>
                         </div>
+                      </div>
 
-                        <figure key={activePhoto} className="flex flex-col">
-                          <div className="aspect-[4/3] overflow-hidden rounded-[22px] bg-[linear-gradient(180deg,rgba(214,209,202,0.9),rgba(194,189,184,0.92))] shadow-[0_16px_36px_rgba(52,45,58,0.12)]">
-                            <img
+                      <figure className="space-y-2.5">
+                        <div className="aspect-[4/3] overflow-hidden rounded-md border border-border/80 bg-muted/40">
+                          <AnimatePresence mode="wait">
+                            <motion.img
+                              key={activePhoto}
                               src={activePhoto}
                               alt={`${activePlace.label} travel photograph ${activePhotoIndex + 1}`}
+                              initial={{ opacity: 0.4, scale: 1.01 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              exit={{ opacity: 0.4 }}
+                              transition={{ duration: 0.2 }}
                               loading="lazy"
                               decoding="async"
-                              className="h-full w-full object-cover saturate-[0.92] transition duration-500 hover:saturate-100"
+                              className="h-full w-full object-cover"
                             />
-                          </div>
-                          <figcaption className="mt-2 flex justify-between border-t border-[rgba(132,116,142,0.18)] pt-2 text-[8px] uppercase tracking-[0.1em] text-zinc-500">
-                            <span>{activePlace.id.replaceAll("-", " ")}</span>
-                            <span>{String(activePhotoIndex + 1).padStart(3, "0")}</span>
-                          </figcaption>
-                        </figure>
-                      </div>
-                    ) : (
-                      <div className="flex min-h-52 items-center justify-center border border-dashed border-zinc-400 bg-[#e7e5df] text-center">
-                        <div>
-                          <Archive className="mx-auto size-6 text-zinc-500" />
-                          <p className="mt-3 text-xs uppercase tracking-[0.16em] text-zinc-500">
-                            No photographs in the current selection
-                          </p>
+                          </AnimatePresence>
                         </div>
+
+                        {/* Quick frame jump dots */}
+                        {activePlace.photos.length > 1 && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2">
+                            <div className="flex flex-wrap items-center gap-1">
+                              {activePlace.photos.map((photo, idx) => (
+                                <button
+                                  key={photo}
+                                  type="button"
+                                  onClick={() => setActivePhotoIndex(idx)}
+                                  aria-label={`View photo ${idx + 1}`}
+                                  className={cn(
+                                    "h-1.5 rounded-full transition-all",
+                                    idx === activePhotoIndex
+                                      ? "w-5 bg-primary"
+                                      : "w-1.5 bg-border hover:bg-muted-foreground",
+                                  )}
+                                />
+                              ))}
+                            </div>
+                            <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
+                              {activePlace.id.replaceAll("-", " ")} · ← / → keys
+                            </span>
+                          </div>
+                        )}
+                      </figure>
+                    </div>
+                  ) : (
+                    <div className="drafting-surface flex min-h-52 items-center justify-center rounded-md border border-dashed border-border text-center">
+                      <div>
+                        <Archive className="mx-auto size-6 text-muted-foreground" />
+                        <p className="mt-3 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
+                          No photographs in the current selection
+                        </p>
                       </div>
-                    )}
-                  </article>
-                </div>
-              </section>
-            </div>
-          )}
-        </section>
-      </main>
-    </div>
+                    </div>
+                  )}
+                </article>
+              </div>
+            </motion.section>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pb-6 pt-6 font-mono text-[11px] text-muted-foreground">
+        <span>&copy; {new Date().getFullYear()} Yihui Li</span>
+        <span>
+          Sheet 03 · {visibleCollections.length} Displayed Country Plates
+        </span>
+      </footer>
+    </main>
   );
 }
